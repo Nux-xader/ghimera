@@ -1,0 +1,32 @@
+[server]
+# File size limits (in bytes)
+max_file_size = 52428800  # 50MB
+max_body_size = 104857600 # 100MB
+
+# Timeout configurations (in seconds)
+connection_timeout = 30
+request_timeout = 120
+
+# Config reload interval (in seconds)
+reload_interval = 30
+
+# Allowed file extensions for static files
+allowed_extensions = ["html", "htm", "css", "js", "json", "png", "jpg", "jpeg", "gif", "svg", "pdf", "txt", "ico", "woff", "woff2", "ttf", "otf"]
+
+[routes]
+
+[routes."fe.alux.com"]
+target = "http://localhost:3000"
+
+[routes."api-1.alux.com"]
+target = "http://localhost:5000"
+
+[routes."api-2.alux.com"]
+target = "unix:/run/gunicorn.sock"
+
+[routes."static.alux.com"]
+type = "static"
+alias = "/var/www/static"
+
+[routes."example.com"]
+target = "http://localhost:8080"

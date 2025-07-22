@@ -1,0 +1,27 @@
+[package]
+name = "ghimera"
+version = "0.0.1"
+edition = "2021"
+
+[lib]
+name = "ghimera"
+path = "src/lib.rs"
+
+[[bin]]
+name = "ghimera"
+path = "src/main.rs"
+
+[dependencies]
+http-body-util = "0.1"
+hyper = { version = "1", features = ["full"] }
+hyper-util = { version = "0.1", features = ["full"] }
+tokio = { version = "1", features = ["full"] }
+toml = "0.8"
+serde = { version = "1.0", features = ["derive"] }
+
+[dev-dependencies]
+tokio-test = "0.4"
+tempfile = "3.0"
+hyper = { version = "1", features = ["full"] }
+http-body-util = "0.1"
+
