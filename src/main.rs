@@ -38,7 +38,7 @@ pub async fn handle_request(config: SharedConfig, req: Request<Incoming>) -> Res
     let location = route_config.path.as_deref().unwrap_or_default();
     if route_config.is_static() {
         let mut path = req.uri().path().to_string();
-        if path.starts_with(location) && location != "/" {
+        if path.starts_with(location) && !location.is_empty() && location != "/" {
             path.replace_range(1..location.len(), "");
         }
 
@@ -54,7 +54,7 @@ pub async fn handle_request(config: SharedConfig, req: Request<Incoming>) -> Res
         .map(|x| x.as_str())
         .unwrap_or_default().to_string();
     
-    if path_and_query.starts_with(location) && location != "/" {
+    if path_and_query.starts_with(location) && !location.is_empty() && location != "/" {
         path_and_query.replace_range(1..location.len(), "");
     }
     
