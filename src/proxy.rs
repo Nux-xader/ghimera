@@ -4,7 +4,7 @@ use hyper::body::Bytes;
 use hyper_util::rt::TokioIo;
 use tokio::net::{TcpStream, UnixStream};
 use std::convert::Infallible;
-use crate::config::{RouteConfig, Config};
+use crate::config::{LocationConfig, Config};
 use crate::connection::Connection;
 use crate::error::ErrorResponse;
 use crate::static_files::is_path_safe;
@@ -45,30 +45,27 @@ pub fn sanitize_header_value(value: &str) -> String {
 }
 
 
-pub async fn proxy_request(config: &Config, route_config: &RouteConfig, original_host: &str, req: Request<Incoming>) -> Result<Response<Full<Bytes>>, Infallible> {
+pub async fn proxy_request(config: &Config, route_config: &LocationConfig, original_host: &str, req: Request<Incoming>, path_and_query: &str) -> Result<Response<Full<Bytes>>, Infallible> {
     let server_config = config.server();
-    let path_and_query = req.uri().path_and_query().map(|x| x.as_str()).unwrap_or("/").to_string();
-    
+
     // Security check for path
-    if !is_path_safe(&path_and_query) {
+    if !is_path_safe(path_and_query) {
         eprintln!("Unsafe path detected: {}", path_and_query);
         return Ok(ErrorResponse::BAD_REQUEST.to_response());
     }
-    
+
     let (uri_string, host_header) = if route_config.target.starts_with("unix:") {
-        let host = route_config.host_header.as_deref().unwrap_or(original_host);
-        (format!("http://localhost{}", &path_and_query), sanitize_header_value(host))
+        (format!("http://localhost{}", path_and_query), sanitize_header_value(original_host))
     } else {
-        let uri_string = format!("{}{}", route_config.target, &path_and_query);
+        let uri_string = format!("{}{}", route_config.target, path_and_query);
         let uri = match uri_string.parse::<hyper::Uri>() {
             Ok(uri) => uri,
             Err(_) => return Ok(ErrorResponse::BAD_REQUEST.to_response()),
         };
         let default_host = uri.host().unwrap_or("localhost").to_string();
-        let host = route_config.host_header.as_deref().unwrap_or(&default_host);
-        (uri_string, sanitize_header_value(host))
+        (uri_string, sanitize_header_value(&default_host))
     };
-    
+
     let client_stream = if route_config.target.starts_with("unix:") {
         let socket_path = &route_config.target[5..]; // Remove "unix:" prefix
         match timeout(server_config.connection_timeout(), UnixStream::connect(socket_path)).await {
@@ -130,7 +127,7 @@ pub async fn proxy_request(config: &Config, route_config: &RouteConfig, original
     if let Ok(host_value) = host_header.parse() {
         new_req.headers_mut().insert("host", host_value);
     }
-    
+
     // Remove potentially dangerous headers
     new_req.headers_mut().remove("x-forwarded-for");
     new_req.headers_mut().remove("x-real-ip");

@@ -2,7 +2,7 @@
 /// This module centralizes all test patterns and data to ensure DRY principles
 
 use std::collections::HashMap;
-use ghimera::config::{Config, RouteConfig, ServerConfig};
+use ghimera::config::{Config, RouteConfig, ServerConfig, LocationConfig};
 use ghimera::constants::{TEST_HOST, TEST_TARGET, TEST_STATIC_PATH};
 
 // Path traversal attack patterns - used across multiple test files
@@ -151,16 +151,22 @@ pub fn test_all_safe_headers(sanitize_fn: impl Fn(&str) -> String) {
 pub fn create_test_config() -> Config {
     let mut routes = HashMap::new();
     routes.insert(TEST_HOST.to_string(), RouteConfig {
-        target: TEST_TARGET.to_string(),
-        host_header: None,
-        route_type: None,
+        default_target: Some(LocationConfig {
+            path: None,
+            target: TEST_TARGET.to_string(),
+            route_type: None,
+        }),
+        locations: vec![],
     });
     routes.insert("static.com".to_string(), RouteConfig {
-        target: TEST_STATIC_PATH.to_string(),
-        host_header: None,
-        route_type: Some("static".into()),
+        default_target: Some(LocationConfig {
+            path: None,
+            target: TEST_STATIC_PATH.to_string(),
+            route_type: Some("static".into()),
+        }),
+        locations: vec![],
     });
-    
+
     Config {
         routes,
         server: Some(ServerConfig {
@@ -177,28 +183,37 @@ pub fn create_test_config() -> Config {
 #[allow(dead_code)]
 pub fn create_security_test_config() -> Config {
     let mut routes = HashMap::new();
-    
+
     // Static file serving route for path traversal tests
     routes.insert("static.test.com".to_string(), RouteConfig {
-        target: "/tmp/test_static".to_string(),
-        host_header: None,
-        route_type: Some("static".into()),
+        default_target: Some(LocationConfig {
+            path: None,
+            target: "/tmp/test_static".to_string(),
+            route_type: Some("static".into()),
+        }),
+        locations: vec![],
     });
-    
+
     // Proxy route for request smuggling tests
     routes.insert("proxy.test.com".to_string(), RouteConfig {
-        target: "http://localhost:8080".to_string(),
-        host_header: None,
-        route_type: Some("proxy".into()),
+        default_target: Some(LocationConfig {
+            path: None,
+            target: "http://localhost:8080".to_string(),
+            route_type: Some("proxy".into()),
+        }),
+        locations: vec![],
     });
-    
+
     // Unix socket route for additional testing
     routes.insert("unix.test.com".to_string(), RouteConfig {
-        target: "unix:/tmp/test.sock".to_string(),
-        host_header: Some("internal.unix.com".into()),
-        route_type: Some("proxy".into()),
+        default_target: Some(LocationConfig {
+            path: None,
+            target: "unix:/tmp/test.sock".to_string(),
+            route_type: Some("proxy".into()),
+        }),
+        locations: vec![],
     });
-    
+
     Config {
         routes,
         server: Some(ServerConfig {
@@ -217,21 +232,27 @@ pub fn create_security_test_config() -> Config {
 #[allow(dead_code)]
 pub fn create_integration_test_config() -> Config {
     let mut routes = HashMap::new();
-    
+
     // Proxy route for testing
     routes.insert("proxy.test.com".to_string(), RouteConfig {
-        target: "http://localhost:8080".to_string(),
-        host_header: None,
-        route_type: None,
+        default_target: Some(LocationConfig {
+            path: None,
+            target: "http://localhost:8080".to_string(),
+            route_type: None,
+        }),
+        locations: vec![],
     });
-    
+
     // Static route for testing
     routes.insert("static.test.com".to_string(), RouteConfig {
-        target: "/var/www".to_string(),
-        host_header: None,
-        route_type: Some("static".into()),
+        default_target: Some(LocationConfig {
+            path: None,
+            target: "/var/www".to_string(),
+            route_type: Some("static".into()),
+        }),
+        locations: vec![],
     });
-    
+
     Config {
         routes,
         server: Some(ServerConfig::default()),

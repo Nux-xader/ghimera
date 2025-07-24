@@ -23,30 +23,42 @@ use constants::CONFIG_FILE;
 
 
 pub async fn handle_request(config: SharedConfig, req: Request<Incoming>) -> Result<Response<Full<Bytes>>, Infallible> {
-    let host_str = match req.headers().get("host")
+    let original_host = match req.headers().get("host")
         .and_then(|h| h.to_str().ok()) {
         Some(host) => host.to_string(),
         None => return Ok(ghimera::error::ErrorResponse::BAD_REQUEST.to_response()),
     };
     
-    // Acquire read lock and get route
     let config_read = config.read().await;
-    let route_config = match config_read.get_route(&host_str) {
+    let route_config = match config_read.get_route(&original_host, req.uri().path()) {
         Some(config) => config,
         None => return Ok(ErrorResponse::DEFAULT.to_response()),
     };
     
+    let location = route_config.path.as_deref().unwrap_or_default();
     if route_config.is_static() {
-        return serve_static_file(&config_read, route_config.target.clone(), req.uri().path()).await;
-        // if let Some(alias_path) = &route_config.target {
-        //     return serve_static_file(&config_read, route_config.target, req.uri().path()).await;
-        // }
-        // // Static route without alias - return error 
-        // return Ok(ghimera::error::ErrorResponse::BAD_GATEWAY.to_response());
+        let mut path = req.uri().path().to_string();
+        if path.starts_with(location) && location != "/" {
+            path.replace_range(1..location.len(), "");
+        }
+
+        return serve_static_file(
+            &config_read, 
+            route_config.target.clone(), 
+            &path
+        ).await;
     }
     
-    // Default to proxy request for efficiency
-    proxy_request(&config_read, route_config, &host_str, req).await
+    let mut path_and_query = req.uri()
+        .path_and_query()
+        .map(|x| x.as_str())
+        .unwrap_or_default().to_string();
+    
+    if path_and_query.starts_with(location) && location != "/" {
+        path_and_query.replace_range(1..location.len(), "");
+    }
+    
+    proxy_request(&config_read, route_config, &original_host, req, &path_and_query).await
 }
 
 
@@ -60,7 +72,7 @@ async fn main() -> Result<(), String> {
             format!("Failed to load config: {}", e)
         })?;
 
-    println!("Configuration loaded successfully with {} routes", config.route_count());
+    println!("Configuration loaded successfully");
     let shared_config = Arc::new(tokio::sync::RwLock::new(config));
     
     let addr = format!("0.0.0.0:{}", env::args().collect::<Vec<String>>()[1].parse::<u16>().unwrap());

@@ -15,19 +15,26 @@ type TargetUrl = String;
 
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct RouteConfig {
+pub struct LocationConfig {
+    pub path: Option<String>,
     pub target: TargetUrl,
-    pub host_header: Option<Box<str>>,
     #[serde(rename = "type")]
     pub route_type: Option<Box<str>>,
 }
 
-impl RouteConfig {
+impl LocationConfig {
     #[inline]
     pub fn is_static(&self) -> bool {
         self.route_type.as_deref() == Some("static")
     }
-    
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RouteConfig {
+    #[serde(flatten)]
+    pub default_target: Option<LocationConfig>,
+    #[serde(default)]
+    pub locations: Vec<LocationConfig>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -110,21 +117,33 @@ impl Config {
     // Load configuration from file
     pub fn load_from_file(path: &str) -> Result<Config, Box<dyn std::error::Error + Send + Sync>> {
         let content = fs::read_to_string(path)?;
-        let config: Config = toml::from_str(&content)?;
+        let mut config: Config = toml::from_str(&content)?;
+        
+        // Sort locations by path length in descending order to prioritize more specific paths.
+        for route_config in config.routes.values_mut() {
+            route_config.locations.sort_by(|a, b| {
+                let a_len = a.path.as_deref().unwrap_or("").len();
+                let b_len = b.path.as_deref().unwrap_or("").len();
+                b_len.cmp(&a_len)
+            });
+        }
+        
         Ok(config)
     }
     
-    // Get route by host
+    // Get route by host and path
     #[inline]
-    pub fn get_route(&self, host: &str) -> Option<&RouteConfig> {
-        self.routes.get(host)
-    }
-    
-    
-    // Get number of routes for metrics
-    #[inline]
-    pub fn route_count(&self) -> usize {
-        self.routes.len()
+    pub fn get_route(&self, host: &str, path: &str) -> Option<&LocationConfig> {
+        self.routes.get(host).and_then(|route_config| {
+            for location in &route_config.locations {
+                if let Some(location_path) = &location.path {
+                    if path.starts_with(location_path) {
+                        return Some(location);
+                    }
+                }
+            }
+            route_config.default_target.as_ref()
+        })
     }
 }
 

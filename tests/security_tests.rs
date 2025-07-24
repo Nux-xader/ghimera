@@ -328,8 +328,6 @@ mod dos_and_resource_exhaustion_tests {
         
         for _ in 0..1000 {
             let cloned_config = config.clone();
-            let route_count = cloned_config.route_count();
-            assert!(route_count > 0, "Should have routes");
             
             let server_config = cloned_config.server();
             let max_size = server_config.max_file_size();

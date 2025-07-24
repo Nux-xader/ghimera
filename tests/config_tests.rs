@@ -17,8 +17,11 @@ allowed_extensions = ["html", "css", "js"]
 [routes]
 [routes."example.com"]
 target = "http://localhost:3000"
-host_header = "internal.example.com"
 type = "proxy"
+
+[[routes."example.com".locations]]
+path = "/api"
+target = "http://api.example.com"
 "#;
 
     let mut temp_file = NamedTempFile::new().unwrap();
@@ -34,6 +37,9 @@ type = "proxy"
     assert_eq!(server_config.request_timeout(), Duration::from_secs(120));
     assert_eq!(server_config.reload_interval(), Duration::from_secs(300));
     assert_eq!(server_config.allowed_extensions(), vec!["html", "css", "js"]);
+
+    let route = config.get_route("example.com", "/api/test").unwrap();
+    assert_eq!(route.target, "http://api.example.com");
 }
 
 #[test]
@@ -57,6 +63,33 @@ target = "http://localhost:3000"
     assert_eq!(server_config.connection_timeout(), Duration::from_secs(30));
     assert_eq!(server_config.request_timeout(), Duration::from_secs(120));
     assert_eq!(server_config.reload_interval(), Duration::from_secs(30));
+}
+
+#[test]
+fn test_proxy_config_merging() {
+    let toml_content = r#"
+[routes]
+[routes."example.com"]
+target = "http://localhost:3000"
+
+[[routes."example.com".locations]]
+path = "/api"
+target = "http://api.example.com"
+"#;
+
+    let mut temp_file = NamedTempFile::new().unwrap();
+    temp_file.write_all(toml_content.as_bytes()).unwrap();
+    temp_file.flush().unwrap();
+
+    let config = Config::load_from_file(temp_file.path().to_str().unwrap()).unwrap();
+
+    // Test default route
+    let default_route = config.get_route("example.com", "/").unwrap();
+    assert_eq!(default_route.target, "http://localhost:3000");
+
+    // Test location-specific route
+    let api_route = config.get_route("example.com", "/api/v1").unwrap();
+    assert_eq!(api_route.target, "http://api.example.com");
 }
 
 #[test]

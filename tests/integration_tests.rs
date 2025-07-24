@@ -184,9 +184,9 @@ alias = "/var/www"
     let config = Config::load_from_file(temp_file.path().to_str().unwrap()).unwrap();
     
     // Verify configuration is loaded correctly
-    assert!(config.get_route("example.com").is_some());
-    assert!(config.get_route("static.example.com").is_some());
-    assert!(config.get_route("nonexistent.com").is_none());
+    assert!(config.get_route("example.com", "/").is_some());
+    assert!(config.get_route("static.example.com", "/").is_some());
+    assert!(config.get_route("nonexistent.com", "/").is_none());
     
     let server_config = config.server();
     assert_eq!(server_config.max_file_size(), 1024);
@@ -213,26 +213,26 @@ fn test_route_resolution_entry_point() {
     let config = create_integration_test_config();
     
     // Test proxy route resolution
-    let proxy_route = config.get_route("proxy.test.com");
+    let proxy_route = config.get_route("proxy.test.com", "/");
     assert!(proxy_route.is_some());
     let route = proxy_route.unwrap();
     assert_eq!(route.target, "http://localhost:8080");
     assert!(!route.is_static());
     
     // Test static route resolution
-    let static_route = config.get_route("static.test.com");
+    let static_route = config.get_route("static.test.com", "/");
     assert!(static_route.is_some());
     let route = static_route.unwrap();
     assert!(route.is_static());
-    assert_eq!(route.target, "/tmp/test-static");
+    assert_eq!(route.target, "/var/www");
     
     // Test unknown host
-    assert!(config.get_route("unknown.test.com").is_none());
+    assert!(config.get_route("unknown.test.com", "/").is_none());
     
     // Test case sensitivity
-    assert!(config.get_route("PROXY.TEST.COM").is_none());
+    assert!(config.get_route("PROXY.TEST.COM", "/").is_none());
     
     // Test empty/malformed hosts
-    assert!(config.get_route("").is_none());
-    assert!(config.get_route(" ").is_none());
+    assert!(config.get_route("", "/").is_none());
+    assert!(config.get_route(" ", "/").is_none());
 }

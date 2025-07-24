@@ -101,9 +101,6 @@ fn normalize_path(alias_path: String, request_path: &str) -> Result<PathBuf, Str
             return Err("path_traversal".to_string());
         }
         
-        if canonical_path.ends_with("/") {
-            return Ok(canonical_path.with_file_name("index.html"));
-        }
         Ok(canonical_path)
     } else {
         // File doesn't exist, but we still need to check for path traversal

@@ -1,32 +1,132 @@
+# -----------------------------------------------------------------------------
+# Ghimera Example Configuration
+#
+# This file provides a comprehensive set of examples for configuring Ghimera,
+# ranging from simple setups to more complex, enterprise-level scenarios.
+# -----------------------------------------------------------------------------
+
+# =============================================================================
+# [server] - Global Server Configuration (Optional)
+# =============================================================================
+# All settings in this section are optional. If omitted, Ghimera will use
+# sensible default values.
 [server]
-# File size limits (in bytes)
+# File size limits (in bytes) for static file serving.
 max_file_size = 52428800  # 50MB
+
+# Maximum body size for incoming requests (in bytes).
 max_body_size = 104857600 # 100MB
 
-# Timeout configurations (in seconds)
-connection_timeout = 30
-request_timeout = 120
+# Timeout configurations (in seconds).
+connection_timeout = 30 # For the initial connection to the backend.
+request_timeout = 120   # For the entire request-response cycle.
 
-# Config reload interval (in seconds)
+# How often to check for configuration file changes (in seconds).
 reload_interval = 30
 
-# Allowed file extensions for static files
-allowed_extensions = ["html", "htm", "css", "js", "json", "png", "jpg", "jpeg", "gif", "svg", "pdf", "txt", "ico", "woff", "woff2", "ttf", "otf"]
+# Allowed file extensions for the 'static' route type.
+# Requests for files with other extensions will be denied.
+allowed_extensions = [
+    "html", "htm", "css", "js", "json", "png", "jpg", "jpeg", "gif", "svg",
+    "pdf", "txt", "ico", "woff", "woff2", "ttf", "otf"
+]
 
+
+# =============================================================================
+# [routes] - Host-Based Routing Rules
+# =============================================================================
+# This section defines how incoming requests are routed based on their
+# 'Host' header.
 [routes]
 
-[routes."fe.alux.com"]
+# -----------------------------------------------------------------------------
+# Example 1: Simple Proxy (Backward Compatible)
+#
+# This is the most basic configuration. All traffic to "app.example.com" is
+# proxied to a single backend service. This uses the 'default_target' feature.
+# -----------------------------------------------------------------------------
+[routes."app.example.com"]
 target = "http://localhost:3000"
 
-[routes."api-1.alux.com"]
-target = "http://localhost:5000"
 
-[routes."api-2.alux.com"]
-target = "unix:/run/gunicorn.sock"
-
-[routes."static.alux.com"]
+# -----------------------------------------------------------------------------
+# Example 2: Static File Serving
+#
+# This route serves static content from a directory on the filesystem.
+# The 'target' is the absolute path to the root directory of the static files.
+# The 'type' must be set to "static".
+# -----------------------------------------------------------------------------
+[routes."static.example.com"]
+target = "/var/www/project/assets"
 type = "static"
-alias = "/var/www/static"
+# The 'path' is optional for static routes and defaults to "/".
+# If specified, it would act as a URL prefix. For example, if path = "/media",
+# a request to "static.example.com/media/image.jpg" would serve the file
+# from "/var/www/project/assets/image.jpg"
 
-[routes."example.com"]
-target = "http://localhost:8080"
+
+# -----------------------------------------------------------------------------
+# Example 3: Advanced Routing with Multiple Locations
+#
+# This demonstrates a common enterprise pattern: a single domain that routes
+# to different microservices based on the request path.
+# -----------------------------------------------------------------------------
+[routes."api.example.com"]
+# This is the **default target**. If a request does not match any of the
+# specific 'locations' below, it will be sent here. This is useful as a
+# catch-all or for routing to a primary frontend application.
+target = "http://localhost:8080" # Main web application
+
+# The 'locations' array allows for defining path-specific rules.
+# Ghimera intelligently matches the most specific path first. For example,
+# a request to "/v2/users/profile" will match "/v2/users" before "/v2".
+# The sorting happens automatically at config load time.
+
+[[routes."api.example.com".locations]]
+# Route traffic for /v2/users/* to the user microservice.
+path = "/v2/users"
+target = "http://localhost:5001" # User service
+
+[[routes."api.example.com".locations]]
+# Route traffic for /v2/payments/* to the payment microservice.
+path = "/v2/payments"
+target = "http://localhost:5002" # Payment service
+
+[[routes."api.example.com".locations]]
+# A more general path for API v2.
+path = "/v2"
+target = "http://localhost:5000" # API v2 gateway
+
+[[routes."api.example.com".locations]]
+# An older version of the API.
+path = "/v1"
+target = "http://localhost:4000" # Legacy API v1
+
+
+# -----------------------------------------------------------------------------
+# Example 4: Route with Specific Locations Only (No Default)
+#
+# This configuration only proxies requests for defined paths. Any request to
+# "restricted.example.com" with a path that does NOT start with "/public" or
+# "/downloads" will be rejected, as no default target is specified.
+# -----------------------------------------------------------------------------
+[routes."restricted.example.com"]
+# Note the absence of a 'target' at the top level of this route.
+
+[[routes."restricted.example.com".locations]]
+path = "/public"
+target = "http://localhost:8888" # Publicly accessible content
+
+[[routes."restricted.example.com".locations]]
+path = "/downloads"
+target = "http://localhost:9999" # File download service
+
+
+# -----------------------------------------------------------------------------
+# Example 5: Proxying to a Unix Socket
+#
+# For services that listen on a Unix socket instead of a TCP port, use the
+# 'unix:' prefix in the target URL.
+# -----------------------------------------------------------------------------
+[routes."internal.service.local"]
+target = "unix:/var/run/my_app.sock"

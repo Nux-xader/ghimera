@@ -1,5 +1,5 @@
 // Server information
-pub const SERVER_NAME: &str = "ghimera/0.0.1";
+pub const SERVER_NAME: &str = "ghimera/0.0.2";
 
 // Config
 pub const CONFIG_FILE: &str = "config.toml";
