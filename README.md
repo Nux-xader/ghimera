@@ -2,7 +2,7 @@
 
 <div align="center">
 
-![Ghimera Logo](assets/logo.png)
+![Ghimera Logo](assets/logo-v2.png)
 
 [![Rust](https://img.shields.io/badge/rust-1.70+-orange.svg)](https://www.rust-lang.org)
 [![License](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
