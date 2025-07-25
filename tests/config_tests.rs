@@ -1,6 +1,6 @@
 use ghimera::config::Config;
-use tempfile::NamedTempFile;
 use std::io::Write;
+use tempfile::NamedTempFile;
 use tokio::time::Duration;
 
 #[test]
@@ -36,7 +36,10 @@ target = "http://api.example.com"
     assert_eq!(server_config.connection_timeout(), Duration::from_secs(60));
     assert_eq!(server_config.request_timeout(), Duration::from_secs(120));
     assert_eq!(server_config.reload_interval(), Duration::from_secs(300));
-    assert_eq!(server_config.allowed_extensions(), vec!["html", "css", "js"]);
+    assert_eq!(
+        server_config.allowed_extensions(),
+        vec!["html", "css", "js"]
+    );
 
     let route = config.get_route("example.com", "/api/test").unwrap();
     assert_eq!(route.target, "http://api.example.com");

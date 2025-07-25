@@ -1,18 +1,16 @@
+use crate::constants::{
+    CONFIG_FILE, DEFAULT_ALLOWED_EXTENSIONS, DEFAULT_CONNECTION_TIMEOUT, DEFAULT_MAX_BODY_SIZE,
+    DEFAULT_MAX_FILE_SIZE, DEFAULT_RELOAD_INTERVAL, DEFAULT_REQUEST_TIMEOUT,
+};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::fs;
 use std::sync::Arc;
 use tokio::sync::RwLock;
 use tokio::time::{sleep, Duration};
-use crate::constants::{
-    CONFIG_FILE, DEFAULT_MAX_FILE_SIZE, DEFAULT_MAX_BODY_SIZE,
-    DEFAULT_CONNECTION_TIMEOUT, DEFAULT_REQUEST_TIMEOUT, DEFAULT_RELOAD_INTERVAL,
-    DEFAULT_ALLOWED_EXTENSIONS
-};
 
 type HostName = String;
 type TargetUrl = String;
-
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct LocationConfig {
@@ -60,7 +58,7 @@ impl Default for ServerConfig {
                     .iter()
                     .map(|&s| s.to_owned())
                     .collect::<Vec<_>>()
-                    .into_boxed_slice()
+                    .into_boxed_slice(),
             ),
         }
     }
@@ -79,7 +77,10 @@ impl ServerConfig {
 
     #[inline]
     pub fn connection_timeout(&self) -> Duration {
-        Duration::from_secs(self.connection_timeout.unwrap_or(DEFAULT_CONNECTION_TIMEOUT))
+        Duration::from_secs(
+            self.connection_timeout
+                .unwrap_or(DEFAULT_CONNECTION_TIMEOUT),
+        )
     }
 
     #[inline]
@@ -95,9 +96,10 @@ impl ServerConfig {
     pub fn allowed_extensions(&self) -> Vec<String> {
         match &self.allowed_extensions {
             Some(extensions) => extensions.to_vec(),
-            None => {
-                DEFAULT_ALLOWED_EXTENSIONS.iter().map(|&s| s.to_owned()).collect()
-            }
+            None => DEFAULT_ALLOWED_EXTENSIONS
+                .iter()
+                .map(|&s| s.to_owned())
+                .collect(),
         }
     }
 }
@@ -113,12 +115,12 @@ impl Config {
     pub fn server(&self) -> ServerConfig {
         self.server.clone().unwrap_or_default()
     }
-    
+
     // Load configuration from file
     pub fn load_from_file(path: &str) -> Result<Config, Box<dyn std::error::Error + Send + Sync>> {
         let content = fs::read_to_string(path)?;
         let mut config: Config = toml::from_str(&content)?;
-        
+
         // Sort locations by path length in descending order to prioritize more specific paths.
         for route_config in config.routes.values_mut() {
             route_config.locations.sort_by(|a, b| {
@@ -127,10 +129,10 @@ impl Config {
                 b_len.cmp(&a_len)
             });
         }
-        
+
         Ok(config)
     }
-    
+
     // Get route by host and path
     #[inline]
     pub fn get_route(&self, host: &str, path: &str) -> Option<&LocationConfig> {
@@ -157,14 +159,14 @@ pub async fn load_config_with_reload(config: SharedConfig) {
             config_read.server().reload_interval()
         };
         sleep(reload_interval).await;
-        
+
         match Config::load_from_file(CONFIG_FILE) {
             Ok(new_config) => {
                 let mut config_write = config.write().await;
                 *config_write = new_config;
             }
             Err(e) => {
-                eprintln!("Failed to reload config: {}", e);
+                eprintln!("Failed to reload config: {e}");
             }
         }
     }

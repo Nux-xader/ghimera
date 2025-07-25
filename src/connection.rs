@@ -50,4 +50,3 @@ impl tokio::io::AsyncWrite for Connection {
         }
     }
 }
-

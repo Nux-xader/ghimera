@@ -15,8 +15,8 @@ pub const DEFAULT_RELOAD_INTERVAL: u64 = 30;
 
 // Default allowed file extensions
 pub const DEFAULT_ALLOWED_EXTENSIONS: &[&str] = &[
-    "html", "htm", "css", "js", "json", "png", "jpg", "jpeg",
-    "gif", "svg", "pdf", "txt", "ico", "woff", "woff2", "ttf", "otf"
+    "html", "htm", "css", "js", "json", "png", "jpg", "jpeg", "gif", "svg", "pdf", "txt", "ico",
+    "woff", "woff2", "ttf", "otf",
 ];
 
 // Common test values

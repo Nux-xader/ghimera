@@ -1,13 +1,13 @@
-use hyper::{body::Incoming, Request, Response};
-use http_body_util::{Full, BodyExt};
-use hyper::body::Bytes;
-use hyper_util::rt::TokioIo;
-use tokio::net::{TcpStream, UnixStream};
-use std::convert::Infallible;
-use crate::config::{LocationConfig, Config};
+use crate::config::{Config, LocationConfig};
 use crate::connection::Connection;
 use crate::error::ErrorResponse;
 use crate::static_files::is_path_safe;
+use http_body_util::{BodyExt, Full};
+use hyper::body::Bytes;
+use hyper::{body::Incoming, Request, Response};
+use hyper_util::rt::TokioIo;
+use std::convert::Infallible;
+use tokio::net::{TcpStream, UnixStream};
 use tokio::time::timeout;
 
 pub fn sanitize_header_value(value: &str) -> String {
@@ -15,11 +15,12 @@ pub fn sanitize_header_value(value: &str) -> String {
     if value.len() > 8192 {
         return "OVERSIZED-HEADER-BLOCKED".to_string();
     }
-    
-    let mut result = value.chars()
+
+    let mut result = value
+        .chars()
         .filter(|c| c.is_ascii() && !c.is_control() || *c == '\t')
         .collect::<String>();
-    
+
     // Only apply pattern filtering on reasonable-sized headers for performance
     if result.len() < 2048 {
         // Remove common injection patterns that could survive character filtering
@@ -40,22 +41,30 @@ pub fn sanitize_header_value(value: &str) -> String {
         result = result.replace("X-Trust", "X-BLOCKED");
         result = result.replace("Set-Cookie", "BLOCKED-COOKIE");
     }
-    
+
     result
 }
 
-
-pub async fn proxy_request(config: &Config, route_config: &LocationConfig, original_host: &str, req: Request<Incoming>, path_and_query: &str) -> Result<Response<Full<Bytes>>, Infallible> {
+pub async fn proxy_request(
+    config: &Config,
+    route_config: &LocationConfig,
+    original_host: &str,
+    req: Request<Incoming>,
+    path_and_query: &str,
+) -> Result<Response<Full<Bytes>>, Infallible> {
     let server_config = config.server();
 
     // Security check for path
     if !is_path_safe(path_and_query) {
-        eprintln!("Unsafe path detected: {}", path_and_query);
+        eprintln!("Unsafe path detected: {path_and_query}");
         return Ok(ErrorResponse::BAD_REQUEST.to_response());
     }
 
     let (uri_string, host_header) = if route_config.target.starts_with("unix:") {
-        (format!("http://localhost{}", path_and_query), sanitize_header_value(original_host))
+        (
+            format!("http://localhost{path_and_query}"),
+            sanitize_header_value(original_host),
+        )
     } else {
         let uri_string = format!("{}{}", route_config.target, path_and_query);
         let uri = match uri_string.parse::<hyper::Uri>() {
@@ -68,10 +77,15 @@ pub async fn proxy_request(config: &Config, route_config: &LocationConfig, origi
 
     let client_stream = if route_config.target.starts_with("unix:") {
         let socket_path = &route_config.target[5..]; // Remove "unix:" prefix
-        match timeout(server_config.connection_timeout(), UnixStream::connect(socket_path)).await {
+        match timeout(
+            server_config.connection_timeout(),
+            UnixStream::connect(socket_path),
+        )
+        .await
+        {
             Ok(Ok(stream)) => Connection::Unix(stream),
             Ok(Err(e)) => {
-                eprintln!("Unix socket connection failed: {:?}", e);
+                eprintln!("Unix socket connection failed: {e:?}");
                 return Ok(ErrorResponse::BAD_GATEWAY.to_response());
             }
             Err(_) => {
@@ -84,15 +98,25 @@ pub async fn proxy_request(config: &Config, route_config: &LocationConfig, origi
             Ok(uri) => uri,
             Err(_) => return Ok(ErrorResponse::BAD_REQUEST.to_response()),
         };
-        
-        match timeout(server_config.connection_timeout(), TcpStream::connect(format!(
-            "{}:{}", 
-            uri.host().unwrap_or("localhost"), 
-            uri.port_u16().unwrap_or(if uri.scheme_str() == Some("https") { 443 } else { 80 })
-        ))).await {
+
+        match timeout(
+            server_config.connection_timeout(),
+            TcpStream::connect(format!(
+                "{}:{}",
+                uri.host().unwrap_or("localhost"),
+                uri.port_u16()
+                    .unwrap_or(if uri.scheme_str() == Some("https") {
+                        443
+                    } else {
+                        80
+                    })
+            )),
+        )
+        .await
+        {
             Ok(Ok(stream)) => Connection::Tcp(stream),
             Ok(Err(e)) => {
-                eprintln!("TCP connection failed: {:?}", e);
+                eprintln!("TCP connection failed: {e:?}");
                 return Ok(ErrorResponse::BAD_GATEWAY.to_response());
             }
             Err(_) => {
@@ -101,26 +125,23 @@ pub async fn proxy_request(config: &Config, route_config: &LocationConfig, origi
             }
         }
     };
-    
+
     let io = TokioIo::new(client_stream);
-    
+
     let uri = match uri_string.parse::<hyper::Uri>() {
         Ok(uri) => uri,
         Err(_) => return Ok(ErrorResponse::BAD_REQUEST.to_response()),
     };
-    
+
     let method = req.method().clone();
     let headers = req.headers().clone();
     let body = req.into_body();
-    
-    let mut new_req = match Request::builder()
-        .method(method)
-        .uri(uri)
-        .body(body) {
+
+    let mut new_req = match Request::builder().method(method).uri(uri).body(body) {
         Ok(req) => req,
         Err(_) => return Ok(ErrorResponse::BAD_REQUEST.to_response()),
     };
-    
+
     // Copy headers with sanitization
     *new_req.headers_mut() = headers;
     new_req.headers_mut().remove("host");
@@ -132,25 +153,30 @@ pub async fn proxy_request(config: &Config, route_config: &LocationConfig, origi
     new_req.headers_mut().remove("x-forwarded-for");
     new_req.headers_mut().remove("x-real-ip");
     new_req.headers_mut().remove("x-forwarded-proto");
-    
+
     let (mut sender, conn) = match hyper::client::conn::http1::handshake(io).await {
         Ok(result) => result,
         Err(e) => {
-            println!("Handshake failed: {:?}", e);
+            println!("Handshake failed: {e:?}");
             return Ok(ErrorResponse::BAD_GATEWAY.to_response());
         }
     };
-    
+
     tokio::task::spawn(async move {
         if let Err(err) = conn.await {
-            println!("Connection failed: {:?}", err);
+            println!("Connection failed: {err:?}");
         }
     });
-    
-    match timeout(server_config.request_timeout(), sender.send_request(new_req)).await {
+
+    match timeout(
+        server_config.request_timeout(),
+        sender.send_request(new_req),
+    )
+    .await
+    {
         Ok(Ok(response)) => {
             let (parts, body) = response.into_parts();
-            
+
             // Collect body with size limit
             match timeout(server_config.request_timeout(), body.collect()).await {
                 Ok(Ok(collected)) => {
@@ -162,7 +188,7 @@ pub async fn proxy_request(config: &Config, route_config: &LocationConfig, origi
                     Ok(Response::from_parts(parts, Full::new(body_bytes)))
                 }
                 Ok(Err(e)) => {
-                    eprintln!("Failed to collect response body: {:?}", e);
+                    eprintln!("Failed to collect response body: {e:?}");
                     Ok(ErrorResponse::BAD_GATEWAY.to_response())
                 }
                 Err(_) => {
@@ -170,9 +196,9 @@ pub async fn proxy_request(config: &Config, route_config: &LocationConfig, origi
                     Ok(ErrorResponse::BAD_GATEWAY.to_response())
                 }
             }
-        },
+        }
         Ok(Err(e)) => {
-            eprintln!("Request failed: {:?}", e);
+            eprintln!("Request failed: {e:?}");
             Ok(ErrorResponse::BAD_GATEWAY.to_response())
         }
         Err(_) => {
