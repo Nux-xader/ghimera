@@ -54,7 +54,7 @@ pub async fn handle_request(
         .to_string();
 
     if path_and_query.starts_with(location) && !location.is_empty() && location != "/" {
-        path_and_query.replace_range(1..location.len(), "");
+        path_and_query.replace_range(0..location.len(), "");
     }
 
     proxy_request(
