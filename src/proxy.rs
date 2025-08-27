@@ -128,16 +128,12 @@ pub async fn proxy_request(
 
     let io = TokioIo::new(client_stream);
 
-    let uri = match uri_string.parse::<hyper::Uri>() {
-        Ok(uri) => uri,
-        Err(_) => return Ok(ErrorResponse::BAD_REQUEST.to_response()),
-    };
-
     let method = req.method().clone();
     let headers = req.headers().clone();
     let body = req.into_body();
+    println!("P{}", path_and_query);
 
-    let mut new_req = match Request::builder().method(method).uri(uri).body(body) {
+    let mut new_req = match Request::builder().method(method).uri(path_and_query).body(body) {
         Ok(req) => req,
         Err(_) => return Ok(ErrorResponse::BAD_REQUEST.to_response()),
     };

@@ -53,9 +53,22 @@ pub async fn handle_request(
         .unwrap_or_default()
         .to_string();
 
-    if path_and_query.starts_with(location) && !location.is_empty() && location != "/" {
-        path_and_query.replace_range(0..location.len(), "");
+    let target_path_query = match route_config.target.parse::<hyper::Uri>().unwrap().path_and_query() {
+        Some(urix) => urix.to_string(),
+        _ => "/".to_string(),
+    };
+    
+    // if path_and_query.is_empty() {
+    //     path_and_query = "/".to_string();
+    // }
+
+    if !location.eq(target_path_query.as_str()) && !location.is_empty() && location != "/" {
+        path_and_query.replace_range(1..location.len(), "");
     }
+
+
+
+    println!("{}", path_and_query);
 
     proxy_request(
         &config_read,
