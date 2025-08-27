@@ -36,11 +36,11 @@ pub async fn handle_request(
         None => return Ok(ErrorResponse::DEFAULT.to_response()),
     };
 
-    let location = route_config.path.as_deref().unwrap_or_default();
+    let route_path = route_config.path.as_deref().unwrap_or_default().strip_suffix("/").unwrap_or_default();
     if route_config.is_static() {
         let mut path = req.uri().path().to_string();
-        if path.starts_with(location) && !location.is_empty() && location != "/" {
-            path.replace_range(1..location.len(), "");
+        if path.starts_with(route_path) && !route_path.is_empty() && route_path != "/" {
+            path.replace_range(1..route_path.len(), "");
         }
 
         return serve_static_file(&config_read, route_config.target.clone(), &path).await;
@@ -62,8 +62,12 @@ pub async fn handle_request(
     //     path_and_query = "/".to_string();
     // }
 
-    if !location.eq(target_path_query.as_str()) && !location.is_empty() && location != "/" {
-        path_and_query.replace_range(1..location.len(), "");
+    if !route_path.eq(target_path_query.as_str()) && !route_path.is_empty() && route_path != "/" {
+        if path_and_query.strip_suffix("/").unwrap().eq(route_path) {
+            path_and_query.replace_range(0..path_and_query.len(), "/");
+        } else {
+            path_and_query.replace_range(1..route_path.len(), "");
+        }
     }
 
 

@@ -67,12 +67,7 @@ pub async fn proxy_request(
         )
     } else {
         let uri_string = format!("{}{}", route_config.target, path_and_query);
-        let uri = match uri_string.parse::<hyper::Uri>() {
-            Ok(uri) => uri,
-            Err(_) => return Ok(ErrorResponse::BAD_REQUEST.to_response()),
-        };
-        let default_host = uri.host().unwrap_or("localhost").to_string();
-        (uri_string, sanitize_header_value(&default_host))
+        (uri_string, sanitize_header_value(original_host))
     };
 
     let client_stream = if route_config.target.starts_with("unix:") {
