@@ -4,7 +4,7 @@ use crate::error::ErrorResponse;
 use crate::static_files::is_path_safe;
 use http_body_util::{BodyExt, Full};
 use hyper::body::Bytes;
-use hyper::{body::Incoming, Request, Response, StatusCode};
+use hyper::{body::Incoming, Request, Response};
 use hyper_util::rt::TokioIo;
 use std::convert::Infallible;
 use tokio::net::{TcpStream, UnixStream};
@@ -67,14 +67,12 @@ pub async fn proxy_request(
         )
     } else {
         let uri_string = format!("{}{}", route_config.target, path_and_query);
-        // Ensure the URI is valid before proceeding
-        let _ = match uri_string.parse::<hyper::Uri>() {
+        let uri = match uri_string.parse::<hyper::Uri>() {
             Ok(uri) => uri,
             Err(_) => return Ok(ErrorResponse::BAD_REQUEST.to_response()),
         };
-        // Always use the original_host for the Host header sent to the backend
-        // This ensures the backend sees the public domain, not localhost
-        (uri_string, sanitize_header_value(original_host))
+        let default_host = uri.host().unwrap_or("localhost").to_string();
+        (uri_string, sanitize_header_value(&default_host))
     };
 
     let client_stream = if route_config.target.starts_with("unix:") {
@@ -130,18 +128,16 @@ pub async fn proxy_request(
 
     let io = TokioIo::new(client_stream);
 
+    let uri = match uri_string.parse::<hyper::Uri>() {
+        Ok(uri) => uri,
+        Err(_) => return Ok(ErrorResponse::BAD_REQUEST.to_response()),
+    };
 
     let method = req.method().clone();
     let headers = req.headers().clone();
     let body = req.into_body();
 
-    // Create a new URI for the backend request, using only the path and query
-    let backend_request_uri = match path_and_query.parse::<hyper::Uri>() {
-        Ok(uri) => uri,
-        Err(_) => return Ok(ErrorResponse::BAD_REQUEST.to_response()),
-    };
-
-    let mut new_req = match Request::builder().method(method).uri(backend_request_uri).body(body) {
+    let mut new_req = match Request::builder().method(method).uri(uri).body(body) {
         Ok(req) => req,
         Err(_) => return Ok(ErrorResponse::BAD_REQUEST.to_response()),
     };
@@ -153,13 +149,10 @@ pub async fn proxy_request(
         new_req.headers_mut().insert("host", host_value);
     }
 
-    // Remove potentially dangerous headers, and forwarding headers to mimic Nginx's behavior
+    // Remove potentially dangerous headers
     new_req.headers_mut().remove("x-forwarded-for");
     new_req.headers_mut().remove("x-real-ip");
     new_req.headers_mut().remove("x-forwarded-proto");
-    new_req.headers_mut().remove("x-forwarded-host");
-    new_req.headers_mut().remove("forwarded"); // Explicitly remove 'forwarded' header
-    new_req.headers_mut().remove("connection"); // Mimic Nginx's connection handling
 
     let (mut sender, conn) = match hyper::client::conn::http1::handshake(io).await {
         Ok(result) => result,
@@ -183,7 +176,7 @@ pub async fn proxy_request(
     {
         Ok(Ok(response)) => {
             let (parts, body) = response.into_parts();
-            
+
             // Collect body with size limit
             match timeout(server_config.request_timeout(), body.collect()).await {
                 Ok(Ok(collected)) => {

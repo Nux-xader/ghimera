@@ -46,8 +46,6 @@ pub async fn handle_request(
         return serve_static_file(&config_read, route_config.target.clone(), &path).await;
     }
 
-    // This is the crucial part: we want the original path and query
-    // and will not modify it based on 'location' here.
     let mut path_and_query = req
         .uri()
         .path_and_query()
@@ -55,12 +53,9 @@ pub async fn handle_request(
         .unwrap_or_default()
         .to_string();
 
-    // The only modification here should be ensuring it's not empty,
-    // if it somehow becomes empty after internal routing logic.
-    if path_and_query.is_empty() {
-        path_and_query = "/".to_string();
+    if path_and_query.starts_with(location) && !location.is_empty() && location != "/" {
+        path_and_query.replace_range(0..location.len(), "");
     }
-
 
     proxy_request(
         &config_read,
