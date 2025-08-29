@@ -8,7 +8,7 @@ mod static_files;
 use config::{load_config_with_reload, Config, SharedConfig};
 use constants::CONFIG_FILE;
 use error::ErrorResponse;
-use http_body_util::Full;
+use http_body_util::{combinators::BoxBody, BodyExt};
 use hyper::body::Bytes;
 use hyper::server::conn::http1;
 use hyper::service::service_fn;
@@ -24,26 +24,32 @@ use tokio::net::TcpListener;
 pub async fn handle_request(
     config: SharedConfig,
     req: Request<Incoming>,
-) -> Result<Response<Full<Bytes>>, Infallible> {
+) -> Result<Response<BoxBody<Bytes, hyper::Error>>, Infallible> {
     let original_host = match req.headers().get("host").and_then(|h| h.to_str().ok()) {
         Some(host) => host.to_string(),
-        None => return Ok(ghimera::error::ErrorResponse::BAD_REQUEST.to_response()),
+        None => return Ok(ghimera::error::ErrorResponse::BAD_REQUEST.to_response().map(|b| b.map_err(|e| match e {}).boxed())),
     };
 
     let config_read = config.read().await;
     let route_config = match config_read.get_route(&original_host, req.uri().path()) {
         Some(config) => config,
-        None => return Ok(ErrorResponse::DEFAULT.to_response()),
+        None => return Ok(ErrorResponse::DEFAULT.to_response().map(|b| b.map_err(|e| match e {}).boxed())),
     };
 
-    let route_path = route_config.path.as_deref().unwrap_or_default().strip_suffix("/").unwrap_or_default();
+    let route_path = route_config
+        .path
+        .as_deref()
+        .unwrap_or_default()
+        .strip_suffix('/')
+        .unwrap_or_default();
     if route_config.is_static() {
         let mut path = req.uri().path().to_string();
         if path.starts_with(route_path) && !route_path.is_empty() && route_path != "/" {
             path.replace_range(1..route_path.len(), "");
         }
 
-        return serve_static_file(&config_read, route_config.target.clone(), &path).await;
+        let static_response = serve_static_file(&config_read, route_config.target.clone(), &path).await;
+        return static_response.map(|resp| resp.map(|b| b.map_err(|e| match e {}).boxed()));
     }
 
     let mut path_and_query = req
@@ -74,14 +80,16 @@ pub async fn handle_request(
 
     println!("{}", path_and_query);
 
-    proxy_request(
+    let proxy_response = proxy_request(
         &config_read,
         route_config,
         &original_host,
         req,
         &path_and_query,
     )
-    .await
+    .await;
+
+    proxy_response
 }
 
 /// High-performance async main with optimized connection handling

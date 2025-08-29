@@ -2,7 +2,7 @@ use crate::config::{Config, LocationConfig};
 use crate::connection::Connection;
 use crate::error::ErrorResponse;
 use crate::static_files::is_path_safe;
-use http_body_util::{BodyExt, Full};
+use http_body_util::{combinators::BoxBody, BodyExt, Full};
 use hyper::body::Bytes;
 use hyper::{body::Incoming, Request, Response};
 use hyper_util::rt::TokioIo;
@@ -51,13 +51,15 @@ pub async fn proxy_request(
     original_host: &str,
     req: Request<Incoming>,
     path_and_query: &str,
-) -> Result<Response<Full<Bytes>>, Infallible> {
+) -> Result<Response<BoxBody<Bytes, hyper::Error>>, Infallible> {
     let server_config = config.server();
 
     // Security check for path
     if !is_path_safe(path_and_query) {
         eprintln!("Unsafe path detected: {path_and_query}");
-        return Ok(ErrorResponse::BAD_REQUEST.to_response());
+        return Ok(ErrorResponse::BAD_REQUEST
+            .to_response()
+            .map(|b| b.map_err(|e| match e {}).boxed()));
     }
 
     let (uri_string, host_header) = if route_config.target.starts_with("unix:") {
@@ -81,17 +83,25 @@ pub async fn proxy_request(
             Ok(Ok(stream)) => Connection::Unix(stream),
             Ok(Err(e)) => {
                 eprintln!("Unix socket connection failed: {e:?}");
-                return Ok(ErrorResponse::BAD_GATEWAY.to_response());
+                return Ok(ErrorResponse::BAD_GATEWAY
+                    .to_response()
+                    .map(|b| b.map_err(|e| match e {}).boxed()));
             }
             Err(_) => {
                 eprintln!("Unix socket connection timeout");
-                return Ok(ErrorResponse::BAD_GATEWAY.to_response());
+                return Ok(ErrorResponse::BAD_GATEWAY
+                    .to_response()
+                    .map(|b| b.map_err(|e| match e {}).boxed()));
             }
         }
     } else {
         let uri = match uri_string.parse::<hyper::Uri>() {
             Ok(uri) => uri,
-            Err(_) => return Ok(ErrorResponse::BAD_REQUEST.to_response()),
+            Err(_) => {
+                return Ok(ErrorResponse::BAD_REQUEST
+                    .to_response()
+                    .map(|b| b.map_err(|e| match e {}).boxed()))
+            }
         };
 
         match timeout(
@@ -112,11 +122,15 @@ pub async fn proxy_request(
             Ok(Ok(stream)) => Connection::Tcp(stream),
             Ok(Err(e)) => {
                 eprintln!("TCP connection failed: {e:?}");
-                return Ok(ErrorResponse::BAD_GATEWAY.to_response());
+                return Ok(ErrorResponse::BAD_GATEWAY
+                    .to_response()
+                    .map(|b| b.map_err(|e| match e {}).boxed()));
             }
             Err(_) => {
                 eprintln!("TCP connection timeout");
-                return Ok(ErrorResponse::BAD_GATEWAY.to_response());
+                return Ok(ErrorResponse::BAD_GATEWAY
+                    .to_response()
+                    .map(|b| b.map_err(|e| match e {}).boxed()));
             }
         }
     };
@@ -128,9 +142,17 @@ pub async fn proxy_request(
     let body = req.into_body();
     println!("P{}", path_and_query);
 
-    let mut new_req = match Request::builder().method(method).uri(path_and_query).body(body) {
+    let mut new_req = match Request::builder()
+        .method(method)
+        .uri(path_and_query)
+        .body(body)
+    {
         Ok(req) => req,
-        Err(_) => return Ok(ErrorResponse::BAD_REQUEST.to_response()),
+        Err(_) => {
+            return Ok(ErrorResponse::BAD_REQUEST
+                .to_response()
+                .map(|b| b.map_err(|e| match e {}).boxed()))
+        }
     };
 
     // Copy headers with sanitization
@@ -149,7 +171,9 @@ pub async fn proxy_request(
         Ok(result) => result,
         Err(e) => {
             println!("Handshake failed: {e:?}");
-            return Ok(ErrorResponse::BAD_GATEWAY.to_response());
+            return Ok(ErrorResponse::BAD_GATEWAY
+                .to_response()
+                .map(|b| b.map_err(|e| match e {}).boxed()));
         }
     };
 
@@ -167,6 +191,22 @@ pub async fn proxy_request(
     {
         Ok(Ok(response)) => {
             let (parts, body) = response.into_parts();
+            let content_type = parts
+                .headers
+                .get("content-type")
+                .and_then(|v| v.to_str().ok());
+
+            let is_streaming = content_type.map_or(false, |ct| ct.contains("text/event-stream"))
+                || parts
+                    .headers
+                    .get("transfer-encoding")
+                    .and_then(|v| v.to_str().ok())
+                    .map_or(false, |te| te.contains("chunked"));
+
+            if is_streaming {
+                println!("Streaming response");
+                return Ok(Response::from_parts(parts, body.boxed()));
+            }
 
             // Collect body with size limit
             match timeout(server_config.request_timeout(), body.collect()).await {
@@ -174,27 +214,40 @@ pub async fn proxy_request(
                     let body_bytes = collected.to_bytes();
                     if body_bytes.len() as u64 > server_config.max_body_size() {
                         eprintln!("Response body too large: {} bytes", body_bytes.len());
-                        return Ok(ErrorResponse::BAD_GATEWAY.to_response());
+                        return Ok(ErrorResponse::BAD_GATEWAY
+                            .to_response()
+                            .map(|b| b.map_err(|e| match e {}).boxed()));
                     }
-                    Ok(Response::from_parts(parts, Full::new(body_bytes)))
+                    Ok(Response::from_parts(
+                        parts,
+                        Full::new(body_bytes).map_err(|e| match e {}).boxed(),
+                    ))
                 }
                 Ok(Err(e)) => {
                     eprintln!("Failed to collect response body: {e:?}");
-                    Ok(ErrorResponse::BAD_GATEWAY.to_response())
+                    Ok(ErrorResponse::BAD_GATEWAY
+                        .to_response()
+                        .map(|b| b.map_err(|e| match e {}).boxed()))
                 }
                 Err(_) => {
                     eprintln!("Response body collection timeout");
-                    Ok(ErrorResponse::BAD_GATEWAY.to_response())
+                    Ok(ErrorResponse::BAD_GATEWAY
+                        .to_response()
+                        .map(|b| b.map_err(|e| match e {}).boxed()))
                 }
             }
         }
         Ok(Err(e)) => {
             eprintln!("Request failed: {e:?}");
-            Ok(ErrorResponse::BAD_GATEWAY.to_response())
+            Ok(ErrorResponse::BAD_GATEWAY
+                .to_response()
+                .map(|b| b.map_err(|e| match e {}).boxed()))
         }
         Err(_) => {
             eprintln!("Request timeout");
-            Ok(ErrorResponse::BAD_GATEWAY.to_response())
+            Ok(ErrorResponse::BAD_GATEWAY
+                .to_response()
+                .map(|b| b.map_err(|e| match e {}).boxed()))
         }
     }
 }
